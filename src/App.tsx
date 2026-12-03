@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AppSettings, AppState, Budget, MasterItem, SubItem } from '@/lib/types';
 import { loadState, saveState, loadSettings, saveSettings, uid, cloneBudget } from '@/lib/storage';
-import { exportBudgetXLSX, exportBudgetCSV } from '@/lib/export';
+import { exportBudgetXLSX, exportBudgetCSV, exportBackup, parseBackup } from '@/lib/export';
 import { useBackableModal } from '@/lib/useBackableModal';
 import HomeView from '@/components/HomeView';
 import MasterBudgetView from '@/components/MasterBudgetView';
@@ -31,6 +31,7 @@ export default function App() {
   const [view, setView] = useState<View>({ name: 'home' });
   const [form, setForm] = useState<FormState>({ open: false, mode: 'add', context: 'master' });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     saveState(state);
@@ -40,6 +41,22 @@ export default function App() {
     saveSettings(settings);
     document.documentElement.classList.toggle('dark', settings.theme === 'dark');
   }, [settings]);
+
+  // Ask Android to treat our storage as persistent so the system can't clear
+  // the app's data (and the user's budgets) under storage pressure. Web
+  // browsers ignore this; wrapped APK WebViews honor it.
+  useEffect(() => {
+    try {
+      if (navigator.storage?.persist) navigator.storage.persist();
+    } catch {
+      // not supported — localStorage still works
+    }
+  }, []);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 3500);
+  }
 
   // --- Browser/hardware back-button navigation ---
   // Each screen transition pushes a real History entry ({ screen: View }), so
@@ -111,6 +128,40 @@ export default function App() {
     if (!source) return;
     const clone = cloneBudget(source, newName, resetPurchased);
     setState((s) => ({ budgets: [...s.budgets, clone] }));
+  }
+
+  async function handleBackup() {
+    const result = await exportBackup(state);
+    if (result === 'failed') showToast('Could not save the backup file on this device.');
+    else showToast('Backup saved. Check your Files or Downloads folder.');
+  }
+
+  function handleRestoreFile(file: File) {
+    file
+      .text()
+      .then((text) => {
+        const restored = parseBackup(text);
+        if (!restored || restored.budgets.length === 0) {
+          showToast('That file is not a valid backup of this app.');
+          return;
+        }
+        setState((s) => {
+          const byName = new Map(s.budgets.map((b) => [b.name, b] as const));
+          for (const incoming of restored.budgets) {
+            const existing = byName.get(incoming.name);
+            // Replace the budget's contents but keep the existing identity so
+            // any links into it stay valid; otherwise append as new.
+            if (existing) {
+              byName.set(incoming.name, { ...incoming, id: existing.id });
+            } else {
+              byName.set(incoming.name, incoming);
+            }
+          }
+          return { budgets: [...byName.values()] };
+        });
+        showToast(`Restored ${restored.budgets.length} budget${restored.budgets.length === 1 ? '' : 's'} from backup.`);
+      })
+      .catch(() => showToast('That file could not be read.'));
   }
 
   function updateBudget(budgetId: string, updater: (b: Budget) => Budget) {
@@ -188,8 +239,16 @@ export default function App() {
         }
         onDeleteItem={(id) => deleteMasterItem(currentBudget.id, id)}
         onOpenSubSheet={(masterId) => navigate({ name: 'sub', budgetId: currentBudget.id, masterId })}
-        onExportXLSX={() => exportBudgetXLSX(currentBudget)}
-        onExportCSV={() => exportBudgetCSV(currentBudget)}
+        onExportXLSX={() => {
+          exportBudgetXLSX(currentBudget).then((r) => {
+            if (r === 'failed') showToast('Could not export on this device. Try Save Backup in Settings.');
+          });
+        }}
+        onExportCSV={() => {
+          exportBudgetCSV(currentBudget).then((r) => {
+            if (r === 'failed') showToast('Could not export on this device. Try Save Backup in Settings.');
+          });
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
       />
     );
@@ -246,7 +305,14 @@ export default function App() {
         settings={settings}
         onChange={setSettings}
         onClose={() => setSettingsOpen(false)}
+        onBackup={handleBackup}
+        onRestoreFile={handleRestoreFile}
       />
+      {toast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[90] max-w-[90vw] rounded-full bg-slate-900/90 dark:bg-black/80 text-white text-sm px-5 py-2.5 shadow-xl backdrop-blur">
+          {toast}
+        </div>
+      )}
     </>
   );
 }

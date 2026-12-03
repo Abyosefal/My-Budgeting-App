@@ -1,4 +1,5 @@
-import { Moon, Sun, X, CalendarDays } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Moon, Sun, X, CalendarDays, DatabaseBackup, Upload, ShieldCheck } from 'lucide-react';
 import type { AppSettings } from '@/lib/types';
 
 interface SettingsModalProps {
@@ -6,10 +7,20 @@ interface SettingsModalProps {
   settings: AppSettings;
   onChange: (settings: AppSettings) => void;
   onClose: () => void;
+  onBackup: () => void;
+  onRestoreFile: (file: File) => void;
 }
 
-export default function SettingsModal({ open, settings, onChange, onClose }: SettingsModalProps) {
+export default function SettingsModal({ open, settings, onChange, onClose, onBackup, onRestoreFile }: SettingsModalProps) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   if (!open) return null;
+
+  function pickFile() {
+    // Opening the picker from a real user gesture; on Android the file picker
+    // itself needs no storage permission (SAF handles access).
+    fileRef.current?.click();
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
@@ -63,6 +74,78 @@ export default function SettingsModal({ open, settings, onChange, onClose }: Set
               onChange={(v) => onChange({ ...settings, showItemDates: v })}
             />
           </label>
+
+          {/* Backup & restore */}
+          <div className="rounded-xl border border-slate-200 dark:border-[#475569] px-4 py-3.5">
+            <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-[#F8FAFC] mb-1">
+              <DatabaseBackup size={17} className="text-indigo-500 dark:text-indigo-400" /> Backup &amp; Restore
+            </p>
+            <p className="text-xs text-slate-500 dark:text-[#CBD5E1] leading-relaxed mb-3">
+              Save a backup file of all budgets before updating the app, then restore it on any device. The file is
+              saved through the share sheet or your browser's download — pick "Save to Files" or Downloads.
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={onBackup}
+                className="rounded-lg bg-indigo-600 px-4 py-2.5 font-semibold text-sm text-white hover:bg-indigo-700 transition flex items-center justify-center gap-2"
+              >
+                <DatabaseBackup size={15} /> Save Backup
+              </button>
+              <button
+                type="button"
+                onClick={pickFile}
+                className="rounded-lg border-2 border-indigo-600 px-4 py-2.5 font-semibold text-sm text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-[#1E293B] transition flex items-center justify-center gap-2"
+              >
+                <Upload size={15} /> Restore
+              </button>
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) setPendingFile(f);
+              }}
+            />
+            {pendingFile && (
+              <div className="mt-3 rounded-lg bg-amber-50 dark:bg-[#1E293B] border border-amber-300 dark:border-[#475569] p-3">
+                <p className="text-xs font-medium text-amber-900 dark:text-amber-300 mb-2.5 leading-relaxed">
+                  Restore "{pendingFile.name}"? Budgets in the file are added and replace ones with the same name.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRestoreFile(pendingFile);
+                      setPendingFile(null);
+                    }}
+                    className="flex-1 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition"
+                  >
+                    Restore
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingFile(null)}
+                    className="flex-1 rounded-md border border-slate-300 dark:border-[#475569] px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-[#CBD5E1] hover:bg-slate-50 dark:hover:bg-[#334155] transition"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <p className="flex items-start gap-1.5 text-xs text-slate-400 dark:text-[#CBD5E1] px-1">
+            <ShieldCheck size={14} className="shrink-0 mt-0.5" />
+            <span>
+              Your data lives only on this device. Saving backups through the share sheet needs no special storage
+              permission on Android — the system saves the file where you choose.
+            </span>
+          </p>
 
           <p className="text-xs text-slate-400 dark:text-[#CBD5E1] px-1">
             Your theme and date-display preferences are saved on this device and apply across all budgets.

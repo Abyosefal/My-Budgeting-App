@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import type { Budget, MasterItem } from './types';
+import type { AppState, Budget, MasterItem } from './types';
 import { unitLabel } from './calc';
 import {
   masterPlannedTotal,
@@ -11,6 +11,8 @@ import {
 } from './calc';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+export type ExportResult = 'shared' | 'downloaded' | 'failed';
 
 function buildWorkbook(budget: Budget) {
   const wb = XLSX.utils.book_new();
@@ -105,57 +107,122 @@ function buildWorkbook(budget: Budget) {
 }
 
 /**
- * Exports the budget as a multi-sheet .xlsx file, using a strategy chain that
- * works reliably inside mobile WebViews / wrapped Android APKs, where a plain
- * blob <a download> often fails silently:
- *   1. Native share sheet via the Web Share API (navigator.share with files),
- *      if the platform supports sharing files.
- *   2. Base64 data: URI download (works in many WebViews that block blob:).
- *   3. Plain blob download (normal desktop browsers).
+ * Saves or shares a file using a strategy chain that works inside mobile
+ * WebViews / wrapped Android APKs, where silent <a download> clicks are
+ * usually blocked:
+ *   1. Native share sheet via the Web Share API (lets the user "Save to
+ *      Files", send to Drive, etc.) — no storage permission needed.
+ *   2. Blob download (normal desktop/mobile browsers).
+ *   3. Base64 data-URI download (last-resort for WebViews that block blob:).
  */
-export async function exportBudgetXLSX(budget: Budget): Promise<void> {
-  const wb = buildWorkbook(budget);
-  const fileName = `${sanitizeFileName(budget.name)}.xlsx`;
-  const base64 = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }) as string;
+async function shareOrDownload(file: File): Promise<ExportResult> {
+  const nav = navigator as Navigator & {
+    canShare?: (data: { files?: File[] }) => boolean;
+    share?: (data: { files?: File[]; title?: string; text?: string }) => Promise<void>;
+  };
 
-  // Strategy 1: native share sheet (best for Android WebView / APK wrappers)
-  try {
-    const nav = navigator as Navigator & {
-      canShare?: (data: any) => boolean;
-      share?: (data: any) => Promise<void>;
-    };
-    if (nav.share && typeof File !== 'undefined') {
-      const file = base64ToFile(base64, fileName, XLSX_MIME);
+  if (typeof nav.share === 'function' && typeof File !== 'undefined') {
+    try {
       const canShareFiles = !nav.canShare || nav.canShare({ files: [file] });
       if (canShareFiles) {
-        await nav.share({ files: [file], title: fileName, text: `${budget.name} — exported budget` });
-        return;
+        await nav.share({ files: [file], title: file.name });
+        return 'shared';
       }
+    } catch (err) {
+      // User closed the share sheet — treat as done, don't auto-download.
+      if (err instanceof DOMException && err.name === 'AbortError') return 'shared';
+      // Otherwise fall through to the download strategies.
     }
-  } catch {
-    // user cancelled share, or share failed — fall through to next strategy
   }
 
-  // Strategy 2: base64 data: URI (survives inside WebViews that block blob: downloads)
   try {
-    const dataUri = `data:${XLSX_MIME};base64,${base64}`;
+    const url = URL.createObjectURL(file);
     const a = document.createElement('a');
-    a.href = dataUri;
-    a.download = fileName;
+    a.href = url;
+    a.download = file.name;
     a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    return;
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return 'downloaded';
   } catch {
     // fall through
   }
 
-  // Strategy 3: plain blob download (normal desktop browsers)
-  XLSX.writeFile(wb, fileName);
+  try {
+    const base64 = await fileToBase64(file);
+    const dataUri = `data:${file.type || 'application/octet-stream'};base64,${base64}`;
+    const a = document.createElement('a');
+    a.href = dataUri;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return 'downloaded';
+  } catch {
+    return 'failed';
+  }
 }
 
-export function exportBudgetCSV(budget: Budget): void {
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma === -1 ? '' : result.slice(comma + 1));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function exportBudgetXLSX(budget: Budget): Promise<ExportResult> {
+  try {
+    const wb = buildWorkbook(budget);
+    const fileName = `${sanitizeFileName(budget.name)}.xlsx`;
+    const base64 = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }) as string;
+    const file = base64ToFile(base64, fileName, XLSX_MIME);
+    return await shareOrDownload(file);
+  } catch {
+    return 'failed';
+  }
+}
+
+export async function exportBudgetCSV(budget: Budget): Promise<ExportResult> {
+  try {
+    const file = new File([buildCsv(budget)], `${sanitizeFileName(budget.name)}.csv`, { type: 'text/csv' });
+    return await shareOrDownload(file);
+  } catch {
+    return 'failed';
+  }
+}
+
+/** Writes every budget to a single .json backup file the user can keep anywhere. */
+export async function exportBackup(state: AppState): Promise<ExportResult> {
+  try {
+    const payload = JSON.stringify({ app: 'hierarchical-budget', version: 1, exportedAt: new Date().toISOString(), ...state }, null, 2);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const file = new File([payload], `budget-backup-${stamp}.json`, { type: 'application/json' });
+    return await shareOrDownload(file);
+  } catch {
+    return 'failed';
+  }
+}
+
+/** Parses a chosen backup file; returns the restored state or null if invalid. */
+export function parseBackup(text: string): AppState | null {
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || !Array.isArray(parsed.budgets)) return null;
+    return { budgets: parsed.budgets };
+  } catch {
+    return null;
+  }
+}
+
+function buildCsv(budget: Budget): string {
   const t = budgetTotals(budget);
   const lines: string[] = [];
   lines.push(`Budget,${csvEscape(budget.name)}`);
@@ -226,7 +293,7 @@ export function exportBudgetCSV(budget: Budget): void {
     lines.push('');
   }
 
-  downloadTextFile(lines.join('\n'), `${sanitizeFileName(budget.name)}.csv`, 'text/csv');
+  return lines.join('\n');
 }
 
 // ---- helpers ----
@@ -257,29 +324,4 @@ function sanitizeSheetName(name: string, used: Set<string>): string {
 
 function sanitizeFileName(name: string): string {
   return name.replace(/[^\w.-]+/g, '_').replace(/_+/g, '_') || 'budget';
-}
-
-function downloadTextFile(content: string, filename: string, type: string): void {
-  // Data URI first (works better inside WebViews/APKs), blob as fallback.
-  try {
-    const dataUri = `data:${type};charset=utf-8,${encodeURIComponent(content)}`;
-    const a = document.createElement('a');
-    a.href = dataUri;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    return;
-  } catch {
-    // fall through
-  }
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
