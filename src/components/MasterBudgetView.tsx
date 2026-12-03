@@ -61,9 +61,9 @@ export default function MasterBudgetView({
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#1E293B]">
-      <header className="bg-indigo-600 text-white px-5 pt-5 pb-8 rounded-b-2xl">
+      <header className="bg-indigo-600 text-white px-5 pt-4 pb-7 rounded-b-2xl">
         <div className="max-w-2xl mx-auto">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-2">
             <button
               onClick={onBack}
               className="inline-flex items-center gap-1.5 text-indigo-100 hover:text-white text-sm transition"
@@ -80,29 +80,25 @@ export default function MasterBudgetView({
           </div>
           <h1 className="text-2xl font-bold tracking-tight">{budget.name}</h1>
 
-          <div className="mt-5 bg-white/10 backdrop-blur rounded-2xl p-4 border border-white/15 space-y-3">
-            <div>
-              <p className="text-indigo-100 text-xs font-medium uppercase tracking-wide">Planned Net Balance</p>
-              <p className="text-3xl font-extrabold mt-0.5">{formatCurrency(t.planned.net)}</p>
-              <div className="flex gap-4 mt-2 text-sm">
-                <span className="inline-flex items-center gap-1.5 text-emerald-200">
-                  <TrendingUp size={14} /> {formatCurrency(t.planned.income)} income
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-red-200">
-                  <TrendingDown size={14} /> {formatCurrency(t.planned.expense)} expense
-                </span>
+          <div className="mt-3 bg-white/10 backdrop-blur rounded-xl p-3.5 border border-white/15">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <p className="text-indigo-100 text-[11px] font-medium uppercase tracking-wide">Planned Net</p>
+                <p className="text-2xl font-extrabold mt-0.5 tabular-nums">{formatCurrency(t.planned.net)}</p>
+                <p className="text-[11px] mt-1 leading-relaxed">
+                  <span className="text-emerald-200 font-medium">+{formatCurrency(t.planned.income)}</span>
+                  <span className="text-indigo-200"> / </span>
+                  <span className="text-red-200 font-medium">-{formatCurrency(t.planned.expense)}</span>
+                </p>
               </div>
-            </div>
-            <div className="border-t border-white/15 pt-3">
-              <p className="text-indigo-100 text-xs font-medium uppercase tracking-wide">Actual Purchased Net Balance</p>
-              <p className="text-xl font-bold mt-0.5">{formatCurrency(t.purchased.net)}</p>
-              <div className="flex gap-4 mt-1.5 text-xs">
-                <span className="inline-flex items-center gap-1.5 text-emerald-200">
-                  <TrendingUp size={12} /> {formatCurrency(t.purchased.income)} income
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-red-200">
-                  <TrendingDown size={12} /> {formatCurrency(t.purchased.expense)} expense
-                </span>
+              <div className="border-l border-white/15 pl-4">
+                <p className="text-indigo-100 text-[11px] font-medium uppercase tracking-wide">Actual Net</p>
+                <p className="text-2xl font-extrabold mt-0.5 tabular-nums">{formatCurrency(t.purchased.net)}</p>
+                <p className="text-[11px] mt-1 leading-relaxed">
+                  <span className="text-emerald-200 font-medium">+{formatCurrency(t.purchased.income)}</span>
+                  <span className="text-indigo-200"> / </span>
+                  <span className="text-red-200 font-medium">-{formatCurrency(t.purchased.expense)}</span>
+                </p>
               </div>
             </div>
           </div>
@@ -169,6 +165,7 @@ export default function MasterBudgetView({
                 accent="emerald"
                 plannedTotal={incomeItems.reduce((s, i) => s + masterPlannedTotal(i), 0)}
                 purchasedTotal={incomeItems.reduce((s, i) => s + masterPurchasedTotal(i), 0)}
+                showPurchased={false}
               >
                 {incomeItems.map((item) => (
                   <MasterRow
@@ -226,12 +223,14 @@ function Section({
   accent,
   plannedTotal,
   purchasedTotal,
+  showPurchased = true,
   children,
 }: {
   title: string;
   accent: 'emerald' | 'red';
   plannedTotal: number;
   purchasedTotal: number;
+  showPurchased?: boolean;
   children: React.ReactNode;
 }) {
   const labelColor = accent === 'emerald' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400';
@@ -241,9 +240,11 @@ function Section({
         <h2 className={`text-sm font-bold uppercase tracking-wide ${labelColor}`}>{title}</h2>
         <div className="text-right">
           <span className={`text-sm font-semibold ${labelColor}`}>{formatCurrency(plannedTotal)}</span>
-          <span className="text-xs text-slate-400 dark:text-[#CBD5E1] ml-2">
-            ({formatCurrency(purchasedTotal)} purchased)
-          </span>
+          {showPurchased && (
+            <span className="text-xs text-slate-400 dark:text-[#CBD5E1] ml-2">
+              ({formatCurrency(purchasedTotal)} purchased)
+            </span>
+          )}
         </div>
       </div>
       <div className="space-y-2.5">{children}</div>
@@ -318,7 +319,7 @@ function MasterRow({
         </div>
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">{item.name}</p>
-          <span className={`text-xs font-medium ${isIncome ? 'text-emerald-600' : 'text-red-600'}`}>
+          <span className={`text-xs font-medium ${isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
             {isIncome ? 'Income' : 'Expense'} · Direct{suffix ? ` · ${suffix}` : ''}
           </span>
           {settings.showItemDates && (
@@ -328,15 +329,19 @@ function MasterRow({
           )}
         </div>
         <div className="text-right shrink-0">
-          <span className={`font-bold block ${isIncome ? 'text-emerald-600' : 'text-red-600'}`}>
+          <span className={`font-bold block ${isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
             {formatCurrency(planned)}
           </span>
-          <span className="text-xs text-slate-400 dark:text-[#CBD5E1]">{formatCurrency(purchased)} purchased</span>
+          {!isIncome && (
+            <span className="text-xs text-slate-400 dark:text-[#CBD5E1]">{formatCurrency(purchased)} purchased</span>
+          )}
         </div>
       </div>
-      <div className="px-4 pb-3">
-        <ProgressBar percent={progress} />
-      </div>
+      {!isIncome && (
+        <div className="px-4 pb-3">
+          <ProgressBar percent={progress} />
+        </div>
+      )}
       <RowActions onEdit={onEdit} onDelete={onDelete} />
     </div>
   );

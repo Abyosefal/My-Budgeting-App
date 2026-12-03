@@ -132,7 +132,7 @@ export default function SubSheetView({
                         <p className="font-medium text-slate-900 dark:text-[#F8FAFC] truncate">{sub.name}</p>
                         <span
                           className={`inline-flex items-center gap-0.5 text-[11px] font-medium ${
-                            subIncome ? 'text-emerald-600' : 'text-red-600'
+                            subIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
                           }`}
                         >
                           {subIncome ? <TrendingUp size={10} /> : <TrendingDown size={10} />}
@@ -148,14 +148,16 @@ export default function SubSheetView({
                       <div className="text-right shrink-0">
                         <p
                           className={`font-semibold tabular-nums ${
-                            subIncome ? 'text-emerald-600' : 'text-red-600'
+                            subIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
                           }`}
                         >
                           {formatCurrency(subPlanned)}
                         </p>
-                        <p className="text-xs text-slate-400 dark:text-[#CBD5E1] tabular-nums">
-                          {formatCurrency(subPurchased)} purchased
-                        </p>
+                        {!subIncome && (
+                          <p className="text-xs text-slate-400 dark:text-[#CBD5E1] tabular-nums">
+                            {formatCurrency(subPurchased)} purchased
+                          </p>
+                        )}
                       </div>
                       <div className="flex gap-2.5 shrink-0">
                         <button
@@ -174,9 +176,11 @@ export default function SubSheetView({
                         </button>
                       </div>
                     </div>
-                    <div className="mt-2.5">
-                      <ProgressBar percent={progress} />
-                    </div>
+                    {!subIncome && (
+                      <div className="mt-2.5">
+                        <ProgressBar percent={progress} />
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -184,10 +188,12 @@ export default function SubSheetView({
             <div className="px-4 py-3 bg-slate-50 dark:bg-[#1E293B] border-t border-slate-200 dark:border-[#475569] flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-600 dark:text-[#CBD5E1]">Sub-Sheet Total</span>
               <div className="text-right">
-                <span className={`text-lg font-bold block ${isIncome ? 'text-emerald-600' : 'text-red-600'}`}>
+                <span className={`text-lg font-bold block ${isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
                   {formatCurrency(planned)}
                 </span>
-                <span className="text-xs text-slate-400 dark:text-[#CBD5E1]">{formatCurrency(purchased)} purchased</span>
+                {!isIncome && (
+                  <span className="text-xs text-slate-400 dark:text-[#CBD5E1]">{formatCurrency(purchased)} purchased</span>
+                )}
               </div>
             </div>
           </div>
