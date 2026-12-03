@@ -47,6 +47,9 @@ export default function EntryForm({
   const [calcOpen, setCalcOpen] = useState(false);
 
   const isLeaf = context === 'sub' || (context === 'master' && !enableSubSheet);
+  // Income entries don't track purchase progress or units — those fields are
+  // hidden and saved as neutral values (storage format stays unchanged).
+  const isIncome = type === 'income';
 
   useEffect(() => {
     if (!open) return;
@@ -119,9 +122,9 @@ export default function EntryForm({
         name: name.trim(),
         type,
         quantity: num(quantity),
-        purchasedQuantity: num(purchasedQuantity),
+        purchasedQuantity: isIncome ? 0 : num(purchasedQuantity),
         unitPrice: num(unitPrice),
-        unit,
+        unit: isIncome ? 'none' : unit,
         lastModified,
       };
       onSubmitSub(item);
@@ -132,9 +135,9 @@ export default function EntryForm({
         type,
         kind: enableSubSheet ? 'subsheet' : 'direct',
         quantity: enableSubSheet ? 0 : num(quantity),
-        purchasedQuantity: enableSubSheet ? 0 : num(purchasedQuantity),
+        purchasedQuantity: enableSubSheet || isIncome ? 0 : num(purchasedQuantity),
         unitPrice: enableSubSheet ? 0 : num(unitPrice),
-        unit: enableSubSheet ? 'none' : unit,
+        unit: enableSubSheet || isIncome ? 'none' : unit,
         lastModified,
         subItems: initialMaster?.subItems ?? [],
       };
@@ -224,52 +227,56 @@ export default function EntryForm({
           {/* Leaf fields: quantity / purchased qty / unit / unit price — used for direct master items and sub-items */}
           {isLeaf && (
             <>
-              <div className="grid grid-cols-2 gap-3">
+              <div className={isIncome ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-2 gap-3'}>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 dark:text-[#F8FAFC] mb-1.5">Planned Qty</label>
                   <input
                     type="number"
                     min="0"
-                    step="0.01"
+                    step="1"
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 dark:border-[#475569] bg-white dark:bg-[#1E293B] px-3.5 py-2.5 text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                   />
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-[#F8FAFC] mb-1.5">Purchased Qty</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={purchasedQuantity}
-                    onChange={(e) => setPurchasedQuantity(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-[#475569] bg-white dark:bg-[#1E293B] px-3.5 py-2.5 text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                  />
-                </div>
+                {!isIncome && (
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-[#F8FAFC] mb-1.5">Purchased Qty</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={purchasedQuantity}
+                      onChange={(e) => setPurchasedQuantity(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 dark:border-[#475569] bg-white dark:bg-[#1E293B] px-3.5 py-2.5 text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-[#F8FAFC] mb-1.5">Unit</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {UNIT_OPTIONS.map((u) => (
-                      <button
-                        key={u}
-                        type="button"
-                        onClick={() => setUnit(u)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border-2 transition ${
-                          unit === u
-                            ? 'bg-indigo-600 border-indigo-600 text-white'
-                            : 'bg-white dark:bg-[#1E293B] border-slate-200 dark:border-[#475569] text-slate-500 dark:text-[#CBD5E1] hover:border-slate-300'
-                        }`}
-                      >
-                        {UNIT_LABELS[u]}
-                      </button>
-                    ))}
+                {!isIncome && (
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-[#F8FAFC] mb-1.5">Unit</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {UNIT_OPTIONS.map((u) => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => setUnit(u)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border-2 transition ${
+                            unit === u
+                              ? 'bg-indigo-600 border-indigo-600 text-white'
+                              : 'bg-white dark:bg-[#1E293B] border-slate-200 dark:border-[#475569] text-slate-500 dark:text-[#CBD5E1] hover:border-slate-300'
+                          }`}
+                        >
+                          {UNIT_LABELS[u]}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-                <div>
+                )}
+                <div className={isIncome ? 'col-span-1' : ''}>
                   <label className="block text-sm font-medium text-slate-700 dark:text-[#F8FAFC] mb-1.5">Unit Price</label>
                   <div className="relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#CBD5E1]">$</span>
@@ -320,12 +327,14 @@ export default function EntryForm({
                   {formatCurrency(previewPlanned)}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-slate-500 dark:text-[#CBD5E1]">Purchased Total</span>
-                <span className="text-base font-bold text-slate-600 dark:text-[#F8FAFC]">
-                  {formatCurrency(previewPurchased)}
-                </span>
-              </div>
+              {!isIncome && (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-slate-500 dark:text-[#CBD5E1]">Purchased Total</span>
+                  <span className="text-base font-bold text-slate-600 dark:text-[#F8FAFC]">
+                    {formatCurrency(previewPurchased)}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
